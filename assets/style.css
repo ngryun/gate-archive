@@ -220,6 +220,7 @@ a { color: inherit; }
 
 .empty { grid-column: 1 / -1; text-align: center; padding: 80px 16px; color: var(--ink); font-weight: 700; border: var(--stroke) solid var(--ink); box-shadow: var(--shadow); font-size: 15px; background: #fff; }
 .empty::before { content: "?!"; display: block; font-family: var(--comic); font-size: 64px; line-height: 1; margin-bottom: 10px; color: var(--yellow); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; text-shadow: 4px 4px 0 var(--red); }
+.empty .btn { display: flex; margin: 18px auto 0; }
 .skeleton { display: grid; border: var(--stroke) solid var(--ink); box-shadow: var(--shadow); background: #fff; }
 .skeleton::before, .skeleton::after { content: ""; background: radial-gradient(circle, rgb(17 17 17 / .16) 2px, transparent 2.5px) 0 0 / 10px 10px; animation: dots 1.2s infinite linear; }
 .skeleton::before { aspect-ratio: 16 / 10; border-bottom: var(--stroke) solid var(--ink); }
@@ -335,7 +336,7 @@ a { color: inherit; }
 .footer-note { color: var(--ink); }
 .footer-meta a { text-decoration: none; color: var(--ink); }
 .footer-meta a:hover { color: var(--red); }
-.toast { position: fixed; left: 50%; bottom: 28px; translate: -50% 0; background: #fff; color: var(--ink); border: var(--stroke) solid var(--ink); padding: 11px 22px; border-radius: 999px; font-size: 14px; font-weight: 800; z-index: 50; box-shadow: 5px 5px 0 var(--ink); max-width: calc(100% - 32px); animation: pop .35s var(--boing); }
+.toast { position: fixed; inset: auto auto 28px 50%; margin: 0; translate: -50% 0; background: #fff; color: var(--ink); border: var(--stroke) solid var(--ink); padding: 11px 22px; border-radius: 999px; font-size: 14px; font-weight: 800; z-index: 50; box-shadow: 5px 5px 0 var(--ink); max-width: calc(100% - 32px); animation: pop .35s var(--boing); }
 
 /* ── 자동 화면 ── */
 .thumb img[data-auto]:not(.ready), .detail-thumb img[data-auto]:not(.ready) { opacity: 0; }

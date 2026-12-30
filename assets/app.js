@@ -119,7 +119,8 @@
       const cache = store.get(CACHE_KEY, null) || { since: 0, items: {} };
       const col = fs.collection(db, 'items');
       const q = cache.since ? fs.query(col, fs.where('updatedAt', '>', fs.Timestamp.fromMillis(cache.since))) : col;
-      const snap = await fs.getDocs(q);
+      // getDocs 는 서버에 닿지 못하면 오류 없이 빈 목록을 줍니다. 빈 자료실로 보이지 않게 서버 응답만 받습니다.
+      const snap = await fs.getDocsFromServer(q);
       snap.forEach((d) => {
         const x = d.data();
         const updatedAt = x.updatedAt?.toMillis() || 0;
@@ -132,19 +133,31 @@
     },
 
     onAuth(cb) {
-      this.au.onAuthStateChanged(this.auth, async (user) => {
-        if (!user) return cb(null);
-        const { fs, db } = this;
-        const ok = await fs.getDoc(fs.doc(db, 'admins', user.email)).then((d) => d.exists(), () => false);
-        if (!ok) {
-          await this.au.signOut(this.auth);
-          return cb(null, `${user.email} 은(는) 등록된 관리자 계정이 아닙니다. 연구회 관리자에게 등록을 요청하세요.`);
-        }
-        cb({ name: user.displayName || user.email, email: user.email });
-      });
+      this.cb = cb;
+      this.au.onAuthStateChanged(this.auth, (user) => this.checkAdmin(user));
+    },
+
+    async checkAdmin(user) {
+      if (!user) return this.cb(null);
+      const { fs, db } = this;
+      let ok;
+      try {
+        ok = (await fs.getDoc(fs.doc(db, 'admins', user.email))).exists();
+      } catch (ex) {
+        // 통신 문제로 확인을 못 했을 뿐이므로 로그아웃시키지 않습니다.
+        console.error(ex);
+        return this.cb(null, '관리자 계정인지 확인하지 못했습니다. 인터넷 연결을 확인한 뒤 관리자 로그인을 다시 눌러 주세요.');
+      }
+      if (!ok) {
+        await this.au.signOut(this.auth);
+        return this.cb(null, `${user.email} 은(는) 등록된 관리자 계정이 아닙니다. 연구회 관리자에게 등록을 요청하세요.`);
+      }
+      this.cb({ name: user.displayName || user.email, email: user.email });
     },
 
     async signIn() {
+      // 로그인은 되어 있고 관리자 확인만 못 한 상태면, 확인만 다시 합니다.
+      if (this.auth.currentUser) return this.checkAdmin(this.auth.currentUser);
       try {
         await this.au.signInWithPopup(this.auth, new this.au.GoogleAuthProvider());
       } catch (ex) {
@@ -235,7 +248,7 @@
 
   /* ───────── 상태 ───────── */
 
-  const state = { items: [], loaded: false, cat: ALL, target: ALL, q: '', session: null };
+  const state = { items: [], loaded: false, failed: false, cat: ALL, target: ALL, q: '', session: null };
   const catOf = (key) => C.CATEGORIES.find((c) => c.key === key) || { key: key || '기타', color: '#6b6875' };
   const byNewest = (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
   const canEdit = (item) => !!state.session || !item.createdBy;
@@ -250,6 +263,7 @@
   async function refresh() {
     setItems(await api.sync());
     state.loaded = true;
+    state.failed = false;
     render();
   }
 
@@ -337,6 +351,11 @@
 
   function renderGrid() {
     const grid = $('#grid');
+    if (state.failed && !state.items.length) {
+      $('#resultLine').textContent = '';
+      grid.innerHTML = '<div class="empty">목록을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.<button class="btn btn-line" type="button" data-reload>새로고침</button></div>';
+      return;
+    }
     if (!state.loaded) {
       grid.innerHTML = '<div class="skeleton"></div>'.repeat(3);
       $('#resultLine').textContent = '불러오는 중…';
@@ -414,7 +433,8 @@
   }
 
   function syncHash() {
-    const id = decodeURIComponent(location.hash.slice(1));
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 깨진 주소(#% 등)는 없는 자료로 봅니다 */ }
     if (id && state.items.some((x) => x.id === id)) openDetail(id);
     else if ($('#detailDialog').open) $('#detailDialog').close();
   }
@@ -589,7 +609,9 @@
     const item = state.items.find((x) => x.id === id);
     if (!item || !canEdit(item)) return;
     if (state.session) {
-      if (confirm(`‘${item.title}’ 을(를) 삭제할까요?`)) removeItem(item, '');
+      if (!confirm(`‘${item.title}’ 을(를) 삭제할까요?`)) return;
+      toast('삭제하는 중…', 60000);
+      removeItem(item, '').catch((ex) => toast(friendlyError(ex), 6000));
       return;
     }
     deleting = item;
@@ -602,8 +624,10 @@
 
   async function removeItem(item, password) {
     await api.remove(item.id, password, state.session);
+    $('#detailDialog').close();
     toast('삭제했습니다.');
-    await refresh();
+    // 삭제는 끝났으므로, 목록을 새로 받지 못해도 삭제 실패로 알리지 않습니다.
+    await refresh().catch((ex) => { console.error(ex); toast('삭제했습니다. 목록은 새로고침하면 바뀝니다.', 5000); });
   }
 
   async function submitDelete(e) {
@@ -645,6 +669,12 @@
     const el = $('#toast');
     el.textContent = msg;
     el.hidden = false;
+    // 열린 창(dialog)은 늘 맨 위 층에 그려지므로, 알림도 popover 로 그 위에 올립니다.
+    if (el.showPopover) {
+      el.popover = 'manual';
+      if (el.matches(':popover-open')) el.hidePopover();
+      el.showPopover();
+    }
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, ms);
   }
@@ -664,6 +694,7 @@
       else if (d.del) askDelete(d.del);
       else if (d.qr) showQr(d.qr);
       else if (d.close !== undefined) t.closest('dialog').close();
+      else if (d.reload !== undefined) location.reload();
       else if (d.copy) copy(location.href.split('#')[0] + '#' + d.copy, '주소를');
       else if (d.copyPrompt) copy(state.items.find((x) => x.id === d.copyPrompt)?.prompt || '', '프롬프트를');
     });
@@ -741,7 +772,8 @@
 
     // 지난번 목록을 먼저 보여 주고, 바뀐 것을 받아 오면 다시 그립니다.
     const cached = store.get(CACHE_KEY, null);
-    if (cached) { setItems(Object.values(cached.items)); state.loaded = true; }
+    // 저장된 목록이 비어 있으면(예전에 연결에 실패한 방문 등) 서버 응답을 기다립니다.
+    if (Object.keys(cached?.items || {}).length) { setItems(Object.values(cached.items)); state.loaded = true; }
     render();
     syncHash();
 
@@ -751,7 +783,7 @@
       await refresh();
       syncHash();
     } catch (ex) {
-      state.loaded = true;
+      state.failed = true;
       render();
       toast('목록을 불러오지 못했습니다. 잠시 뒤 새로고침해 주세요.', 5000);
       console.error(ex);
