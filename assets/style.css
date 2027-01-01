@@ -419,3 +419,17 @@ h3 + .spec-row { margin-top: 7px; }
 
 /* 창이 열려 있으면 뒤 화면은 멈춤 */
 body:has(dialog[open]) { overflow: hidden; }
+
+/* 사파리(아이폰 포함)는 테두리를 두른 글자의 text-shadow 를 색 없이 테두리만 그린다.
+   그래서 사파리에서만 같은 그림자를 filter 로 그린다. 첫 줄의 조건은 사파리만 알아듣는 글꼴 이름이다. */
+@supports (font: -apple-system-body) {
+  .brand-name, .title-gate, .empty::before, .footer-mark { text-shadow: none; }
+  .brand-name, .title-gate { padding-right: .1em; margin-right: -.1em; }  /* 기울어진 E 끝이 잘리지 않게 */
+  .brand-name { filter: drop-shadow(2px 2px 0 var(--ink)); }
+  .title-gate { filter: drop-shadow(7px 7px 0 var(--red)) drop-shadow(4px 4px 0 var(--ink)); }
+  .empty::before { filter: drop-shadow(4px 4px 0 var(--red)); }
+  .footer-mark { filter: drop-shadow(6px 6px 0 var(--blue)); }
+  @media (max-width: 760px) {
+    .title-gate { filter: drop-shadow(5px 5px 0 var(--red)) drop-shadow(3px 3px 0 var(--ink)); }
+  }
+}
