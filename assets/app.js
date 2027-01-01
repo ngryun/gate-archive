@@ -111,7 +111,10 @@
         import(SDK + 'firebase-app.js'), import(SDK + 'firebase-firestore.js'), import(SDK + 'firebase-auth.js'),
       ]);
       const app = appMod.initializeApp(C.FIREBASE);
-      Object.assign(this, { fs, au, db: fs.getFirestore(app), auth: au.getAuth(app) });
+      // 사파리(아이폰 포함)는 기본 연결 방식에서 가끔 응답이 30초쯤 멈춰 목록이 늦게 뜹니다. 사파리만 알아듣는 글꼴 이름으로 가려내 다른 방식을 씁니다.
+      const safari = CSS.supports('font', '-apple-system-body');
+      const db = safari ? fs.initializeFirestore(app, { experimentalForceLongPolling: true }) : fs.getFirestore(app);
+      Object.assign(this, { fs, au, db, auth: au.getAuth(app) });
     },
 
     async sync() {
